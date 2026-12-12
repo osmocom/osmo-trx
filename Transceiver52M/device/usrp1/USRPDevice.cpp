@@ -174,9 +174,9 @@ bool USRPDevice::start()
 
   writeLock.unlock();
 
-  // Set gains to midpoint
+  // Keep the historical USRP1 startup gains until the BTS requests a change.
   setTxGain((m_dbTx->gain_min() + m_dbTx->gain_max()) / 2);
-  setRxGain((m_dbTx->gain_min() + m_dbTx->gain_max()) / 2);
+  setRxGain(47.0);
 
   data = new short[currDataSize];
   dataStart = 0;
@@ -254,8 +254,6 @@ double USRPDevice::setRxGain(double dB, size_t chan)
     LOGC(DDEV, ALERT) << "Invalid channel " << chan;
     return 0.0;
   }
-
-  dB = 47.0;
 
   writeLock.lock();
   if (dB > maxRxGain())
