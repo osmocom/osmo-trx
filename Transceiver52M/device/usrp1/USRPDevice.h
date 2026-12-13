@@ -30,6 +30,7 @@
 #include <sys/time.h>
 #include <math.h>
 #include <string>
+#include <memory>
 #include <iostream>
 
 #include <boost/shared_ptr.hpp>
@@ -58,7 +59,7 @@ private:
 
   static const unsigned int currDataSize_log2 = 21;
   static const unsigned long currDataSize = (1 << currDataSize_log2);
-  short *data;
+  std::unique_ptr<short[]> data;
   unsigned long dataStart;
   unsigned long dataEnd;
   TIMESTAMP timeStart;
@@ -66,10 +67,6 @@ private:
   bool isAligned;
 
   Mutex writeLock;
-
-  short *currData;		///< internal data buffer when reading from USRP
-  TIMESTAMP currTimestamp;	///< timestamp of internal data buffer
-  unsigned currLen;		///< size of internal data buffer
 
   TIMESTAMP timestampOffset;       ///< timestamp offset b/w Tx and Rx blocks
   TIMESTAMP latestWriteTimestamp;  ///< timestamp of most recent ping command

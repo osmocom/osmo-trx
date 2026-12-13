@@ -185,13 +185,14 @@ bool RadioInterface::start()
     return true;
 
   LOG(INFO) << "Starting radio device";
-  if (mDevice->requiresRadioAlign())
-        mAlignRadioServiceLoopThread.start(
-                                (void * (*)(void*))AlignRadioServiceLoopAdapter,
-                                (void*)this);
-
   if (!mDevice->start())
     return false;
+
+  if (mDevice->requiresRadioAlign()) {
+    mAlignRadioServiceLoopThread.reset(new Thread);
+    mAlignRadioServiceLoopThread->start(
+        (void * (*)(void*))AlignRadioServiceLoopAdapter, (void*)this);
+  }
 
   for (size_t i = 0; i < mChans; i++) {
     sendBuffer[i]->reset();
@@ -218,7 +219,17 @@ bool RadioInterface::start()
  */
 bool RadioInterface::stop()
 {
-  if (!mOn || !mDevice->stop())
+  if (!mOn)
+    return false;
+
+  if (mAlignRadioServiceLoopThread) {
+    LOG(NOTICE) << "Stopping radio alignment worker";
+    mAlignRadioServiceLoopThread->cancel();
+    mAlignRadioServiceLoopThread->join();
+    mAlignRadioServiceLoopThread.reset();
+  }
+
+  if (!mDevice->stop())
     return false;
 
   mOn = false;

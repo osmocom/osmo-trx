@@ -364,7 +364,9 @@ void Transceiver::stop()
   LOG(NOTICE) << "Stopping the transceiver";
   mTxLowerLoopThread->cancel();
   mRxLowerLoopThread->cancel();
+  LOG(NOTICE) << "Joining TX lower worker";
   mTxLowerLoopThread->join();
+  LOG(NOTICE) << "Joining RX lower worker";
   mRxLowerLoopThread->join();
   delete mTxLowerLoopThread;
   delete mRxLowerLoopThread;
@@ -374,11 +376,14 @@ void Transceiver::stop()
     mTxPriorityQueueServiceLoopThreads[i]->cancel();
   }
 
-  LOG(INFO) << "Stopping the device";
-  mRadioInterface->stop();
+  LOG(NOTICE) << "Stopping the device";
+  if (!mRadioInterface->stop())
+    LOG(ERR) << "Radio interface stop failed";
 
   for (size_t i = 0; i < mChans; i++) {
+    LOG(NOTICE) << "Joining RX upper worker " << i;
     mRxServiceLoopThreads[i]->join();
+    LOG(NOTICE) << "Joining TX upper worker " << i;
     mTxPriorityQueueServiceLoopThreads[i]->join();
     delete mRxServiceLoopThreads[i];
     delete mTxPriorityQueueServiceLoopThreads[i];

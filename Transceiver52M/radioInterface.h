@@ -15,6 +15,7 @@
 #ifndef RADIO_INTERFACE_H
 #define RADIO_INTERFACE_H
 
+#include <memory>
 #include "sigProcLib.h"
 #include "GSMCommon.h"
 #include "LinkedLists.h"
@@ -34,7 +35,7 @@ protected:
   size_t mSPSRx;
   size_t mChans;
 
-  Thread mAlignRadioServiceLoopThread;	      ///< thread that synchronizes transmit and receive sections
+  std::unique_ptr<Thread> mAlignRadioServiceLoopThread;	      ///< thread that synchronizes transmit and receive sections
 
   std::vector<VectorFIFO>  mReceiveFIFO;      ///< FIFO that holds receive  bursts
 

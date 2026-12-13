@@ -80,8 +80,6 @@ USRPDevice::USRPDevice(InterfaceType iface, const struct trx_cfg *cfg) : RadioDe
 
 int USRPDevice::open()
 {
-  writeLock.unlock();
-
   LOGC(DDEV, INFO) << "opening USRP device..";
 #ifndef SWLOOPBACK
   string rbf = "std_inband.rbf";
@@ -178,7 +176,7 @@ bool USRPDevice::start()
   setTxGain((m_dbTx->gain_min() + m_dbTx->gain_max()) / 2);
   setRxGain((m_dbTx->gain_min() + m_dbTx->gain_max()) / 2);
 
-  data = new short[currDataSize];
+  data.reset(new short[currDataSize]);
   dataStart = 0;
   dataEnd = 0;
   timeStart = 0;
@@ -201,12 +199,14 @@ bool USRPDevice::start()
 bool USRPDevice::stop()
 {
 #ifndef SWLOOPBACK
-  if (!m_uRx) return false;
-  if (!m_uTx) return false;
-
-  delete[] currData;
-
-  started = !(m_uRx->stop() && m_uTx->stop());
+  LOGC(DDEV, NOTICE) << "Stopping USRP1 RX";
+  const bool rx_ok = m_uRx && m_uRx->stop();
+  LOGC(DDEV, NOTICE) << "USRP1 RX stop " << (rx_ok ? "completed" : "failed")
+                     << "; stopping TX";
+  const bool tx_ok = m_uTx && m_uTx->stop();
+  LOGC(DDEV, NOTICE) << "USRP1 TX stop " << (tx_ok ? "completed" : "failed");
+  data.reset();
+  started = !(rx_ok && tx_ok);
   return !started;
 #else
   return true;
@@ -372,7 +372,11 @@ int USRPDevice::readSamples(std::vector<short *> &bufs, int len, bool *overrun,
     }
 
     // read USRP packets, parse and save A/D data as needed
+    // libusb must release its event-handling lock before this worker exits.
+    int cancel_state;
+    pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cancel_state);
     readLen = m_uRx->read((void *)readBuf,readLen,overrun);
+    pthread_setcancelstate(cancel_state, NULL);
     for (int pktNum = 0; pktNum < (readLen/512); pktNum++) {
       // tmpBuf points to start of a USB packet
       uint32_t* tmpBuf = (uint32_t *) (readBuf+pktNum*512/4);
@@ -422,11 +426,11 @@ int USRPDevice::readSamples(std::vector<short *> &bufs, int len, bool *overrun,
       }
       if (cursorStart*2 + payloadSz/2 > currDataSize) {
 	// need to circle around buffer
-	memcpy(data+cursorStart*2,tmpBuf+2,(currDataSize-cursorStart*2)*sizeof(short));
-	memcpy(data,tmpBuf+2+(currDataSize/2-cursorStart),payloadSz-(currDataSize-cursorStart*2)*sizeof(short));
+	memcpy(data.get()+cursorStart*2,tmpBuf+2,(currDataSize-cursorStart*2)*sizeof(short));
+	memcpy(data.get(),tmpBuf+2+(currDataSize/2-cursorStart),payloadSz-(currDataSize-cursorStart*2)*sizeof(short));
       }
       else {
-	memcpy(data+cursorStart*2,tmpBuf+2,payloadSz);
+	memcpy(data.get()+cursorStart*2,tmpBuf+2,payloadSz);
       }
       if (pktTimestamp + payloadSz/2/sizeof(short) > timeEnd)
 	timeEnd = pktTimestamp+payloadSz/2/sizeof(short);
@@ -440,17 +444,17 @@ int USRPDevice::readSamples(std::vector<short *> &bufs, int len, bool *overrun,
   unsigned bufStart = dataStart+(timestamp-timeStart);
   if (bufStart + len < currDataSize/2) {
     LOGC(DDEV, DEBUG) << "bufStart: " << bufStart;
-    memcpy(buf,data+bufStart*2,len*2*sizeof(short));
-    memset(data+bufStart*2,0,len*2*sizeof(short));
+    memcpy(buf,data.get()+bufStart*2,len*2*sizeof(short));
+    memset(data.get()+bufStart*2,0,len*2*sizeof(short));
   }
   else {
     LOGC(DDEV, DEBUG) << "len: " << len << ", currDataSize/2: " << currDataSize/2 << ", bufStart: " << bufStart;
     unsigned firstLength = (currDataSize/2-bufStart);
     LOGC(DDEV, DEBUG) << "firstLength: " << firstLength;
-    memcpy(buf,data+bufStart*2,firstLength*2*sizeof(short));
-    memset(data+bufStart*2,0,firstLength*2*sizeof(short));
-    memcpy(buf+firstLength*2,data,(len-firstLength)*2*sizeof(short));
-    memset(data,0,(len-firstLength)*2*sizeof(short));
+    memcpy(buf,data.get()+bufStart*2,firstLength*2*sizeof(short));
+    memset(data.get()+bufStart*2,0,firstLength*2*sizeof(short));
+    memcpy(buf+firstLength*2,data.get(),(len-firstLength)*2*sizeof(short));
+    memset(data.get(),0,(len-firstLength)*2*sizeof(short));
   }
   dataStart = (bufStart + len) % (currDataSize/2);
   timeStart = timestamp + len;
@@ -495,7 +499,7 @@ int USRPDevice::readSamples(std::vector<short *> &bufs, int len, bool *overrun,
 int USRPDevice::writeSamplesControl(std::vector<short *> &bufs, int len,
                              bool *underrun, unsigned long long timestamp, bool isControl)
 {
-  writeLock.lock();
+  ScopedLock lock(writeLock);
 
 #ifndef SWLOOPBACK
   if (!m_uTx)
@@ -533,9 +537,10 @@ int USRPDevice::writeSamplesControl(std::vector<short *> &bufs, int len,
     pkt[1] = host_to_usrp_u32(pkt[1]);
     pktNum++;
   }
+  int cancel_state;
+  pthread_setcancelstate(PTHREAD_CANCEL_DISABLE, &cancel_state);
   m_uTx->write((const void*) outPkt,sizeof(uint32_t)*128*numPkts,NULL);
-
-  writeLock.unlock();
+  pthread_setcancelstate(cancel_state, NULL);
 
   return len/2/sizeof(short);
 #else
