@@ -74,6 +74,18 @@ dnl osmocom-bb/trxcon), so shared library support must stay enabled.
 AC_ENABLE_STATIC	dnl do build static libraries
 LT_INIT
 
+dnl libosmo-trx provides weak osmo_trx_ep_rx_*() handlers, which applications
+dnl override by defining their own versions.  -Bsymbolic{,-functions} binds the
+dnl library's internal calls to its own weak stubs, so that the application's
+dnl handlers are silently ignored.  Ubuntu's dpkg-buildflags add it by default.
+AC_MSG_CHECKING([whether the linker flags contain -Bsymbolic*])
+AS_CASE(["$LDFLAGS"],
+	[*-Bsymbolic*], [
+		AC_MSG_RESULT([yes])
+		AC_MSG_ERROR([-Bsymbolic* breaks overriding of weak symbols in libosmo-trx, remove it from LDFLAGS])
+	],
+	[AC_MSG_RESULT([no])])
+
 dnl Checks for header files.
 AC_HEADER_STDC
 dnl This is required for GnuRadio includes to understand endianness correctly:

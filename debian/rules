@@ -2,6 +2,10 @@
 
 export DEB_BUILD_MAINT_OPTIONS = hardening=+all
 
+# Ubuntu adds this flag by default, but it breaks overriding of the weak
+# osmo_trx_ep_rx_*() handlers in libosmo-trx (see also configure.ac).
+export DEB_LDFLAGS_MAINT_STRIP = -Wl,-Bsymbolic-functions
+
 %:
 	dh $@ --with autoreconf
 
