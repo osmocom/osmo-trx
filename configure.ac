@@ -233,11 +233,10 @@ AS_IF([test "x$with_mstrx" = "xyes"], [
     AC_SUBST(LIBTRXCON_DIR)
     AC_MSG_RESULT([yes])
 ], [
-    # Despite LIBTRXCON_DIR is added to SUBDIRS conditionally,
-    # autoconf/automake still requires the directory to be present
-    # and thus the submodule to be fetched (even if MS TRX is not needed).
-    # Work this around by pointing it to an empty dir.
-    AC_SUBST(LIBTRXCON_DIR, "osmocom-bb")
+    # MS TRX is disabled, so there is nothing to build in the submodule.
+    # Keep LIBTRXCON_DIR empty, so that 'make dist' does not try to enter
+    # the submodule directory (which is not configured, and may be empty).
+    AC_SUBST(LIBTRXCON_DIR, "")
     AC_MSG_RESULT([no])
 ])
 
